@@ -27,12 +27,17 @@
     // Listen for setting changes in popup
     chrome.storage.onChanged.addListener((changes, area) => {
       if (area === 'sync') {
-        let langChanged = false;
+        let shouldRefresh = false;
         for (const [key, { newValue }] of Object.entries(changes)) {
           config[key] = newValue;
-          if (key === 'language') langChanged = true;
+          if (key === 'language' || key === 'gitlabToken' || key === 'gitlabHost') {
+            shouldRefresh = true;
+          }
+          if (key === 'gitlabToken' || key === 'gitlabHost') {
+            issueCache.clear();
+          }
         }
-        if (langChanged) {
+        if (shouldRefresh) {
           processAllEntries();
         }
       }
@@ -288,15 +293,176 @@
    * Extract description text
    */
   function extractDescription(entryEl) {
-    const descEl =
-      entryEl.querySelector('[data-cy="time-entry-description"]') ||
-      entryEl.querySelector('.cl-input-description') ||
-      entryEl.querySelector('.cl-fake-input');
+    const inputEl = entryEl.querySelector('.cl-input-description');
+    const fakeEl = entryEl.querySelector('[data-cy="time-entry-description"], .cl-fake-input');
+    const inputVal = inputEl && inputEl.value ? inputEl.value.trim() : '';
+    const fakeVal = fakeEl && fakeEl.textContent ? fakeEl.textContent.trim() : '';
+    return inputVal || fakeVal;
+  }
 
-    if (descEl) {
-      return (descEl.value || descEl.textContent || '').trim();
+  // Client-side cache & in-flight deduplication for GitLab issue title/state
+  const ISSUE_CACHE_TTL_MS = 5 * 60 * 1000;
+  const ISSUE_ERROR_TTL_MS = 30 * 1000;
+  const issueCache = new Map();
+  const pendingIssueRequests = new Map();
+
+  async function fetchIssueDetailsCached(issueDetails) {
+    const host = (issueDetails.host || config.gitlabHost || '').replace(/\/+$/, '');
+    const key = `${host}|${issueDetails.projectPath}|${issueDetails.iid}`;
+
+    const cached = issueCache.get(key);
+    if (cached) {
+      const ttl = cached.data && cached.data.success ? ISSUE_CACHE_TTL_MS : ISSUE_ERROR_TTL_MS;
+      if (Date.now() - cached.timestamp < ttl) {
+        return cached.data;
+      }
+      issueCache.delete(key);
     }
-    return '';
+
+    if (pendingIssueRequests.has(key)) {
+      return pendingIssueRequests.get(key);
+    }
+
+    if (typeof chrome === 'undefined' || !chrome.runtime || !chrome.runtime.sendMessage) {
+      return null;
+    }
+
+    const reqPromise = chrome.runtime.sendMessage({
+      action: 'getIssueDetails',
+      data: {
+        host,
+        projectPath: issueDetails.projectPath,
+        iid: issueDetails.iid
+      }
+    }).then((res) => {
+      const data = res || { success: false, error: 'NO_RESPONSE' };
+      issueCache.set(key, { timestamp: Date.now(), data });
+      return data;
+    }).catch((err) => {
+      const data = { success: false, error: err.message };
+      issueCache.set(key, { timestamp: Date.now(), data });
+      return data;
+    }).finally(() => {
+      pendingIssueRequests.delete(key);
+    });
+
+    pendingIssueRequests.set(key, reqPromise);
+    return reqPromise;
+  }
+
+  function removeIssueBadge(descContainer) {
+    if (!descContainer) return;
+    const existing = descContainer.querySelector('.cl-gitlab-issue-badge');
+    if (existing) existing.remove();
+    descContainer.classList.remove('cl-gitlab-desc-flex');
+  }
+
+  /**
+   * Display or update the GitLab issue title + open (green dot) / closed (red dot) badge
+   * next to the entry's description column.
+   */
+  async function updateIssueBadgeForEntry(entryEl) {
+    const descCol = entryEl.querySelector('.cl-description-col');
+    if (!descCol) return;
+
+    const descContainer =
+      descCol.querySelector(':scope > span.cl-d-flex') ||
+      descCol.querySelector('.cl-d-flex') ||
+      descCol;
+
+    // Attach debounced listener to description input for live edits
+    const descInput = descCol.querySelector('.cl-input-description');
+    if (descInput && !descInput.dataset.gitlabIssueListener) {
+      descInput.dataset.gitlabIssueListener = 'true';
+      let editTimer = null;
+      const onDescEdit = () => {
+        if (editTimer) clearTimeout(editTimer);
+        editTimer = setTimeout(() => {
+          updateIssueBadgeForEntry(entryEl);
+        }, 350);
+      };
+      descInput.addEventListener('input', onDescEdit);
+      descInput.addEventListener('blur', () => updateIssueBadgeForEntry(entryEl));
+    }
+
+    const description = extractDescription(entryEl);
+    const issueDetails = parseGitLabIssueUrl(description);
+    if (!issueDetails) {
+      removeIssueBadge(descContainer);
+      return;
+    }
+
+    const host = (issueDetails.host || config.gitlabHost || '').replace(/\/+$/, '');
+    const issueKey = `${host}|${issueDetails.projectPath}|${issueDetails.iid}`;
+    const currentLang = config.language || 'en';
+
+    const existingBadge = descContainer.querySelector('.cl-gitlab-issue-badge');
+    if (
+      existingBadge &&
+      existingBadge.dataset.gitlabIssueKey === issueKey &&
+      existingBadge.dataset.gitlabLang === currentLang
+    ) {
+      return;
+    }
+
+    const res = await fetchIssueDetailsCached(issueDetails);
+
+    // Ensure row is still attached and URL has not changed while fetching
+    if (!entryEl.isConnected) return;
+    const latestDetails = parseGitLabIssueUrl(extractDescription(entryEl));
+    if (!latestDetails) {
+      removeIssueBadge(descContainer);
+      return;
+    }
+    const latestKey = `${(latestDetails.host || config.gitlabHost || '').replace(/\/+$/, '')}|${latestDetails.projectPath}|${latestDetails.iid}`;
+    if (latestKey !== issueKey) return;
+
+    if (!res || !res.success || !res.title) {
+      removeIssueBadge(descContainer);
+      return;
+    }
+
+    descContainer.classList.add('cl-gitlab-desc-flex');
+
+    let badge = descContainer.querySelector('.cl-gitlab-issue-badge');
+    if (!badge) {
+      badge = document.createElement('a');
+      badge.className = 'cl-gitlab-issue-badge';
+      badge.target = '_blank';
+      badge.rel = 'noopener noreferrer';
+      badge.addEventListener('click', (e) => {
+        e.stopPropagation();
+      });
+
+      const dot = document.createElement('span');
+      dot.className = 'cl-gitlab-issue-dot';
+      const titleEl = document.createElement('span');
+      titleEl.className = 'cl-gitlab-issue-title';
+      titleEl.setAttribute('dir', 'auto');
+
+      badge.appendChild(dot);
+      badge.appendChild(titleEl);
+      descContainer.appendChild(badge);
+    }
+
+    const isClosed = res.state === 'closed';
+    const stateLabel = typeof I18N !== 'undefined'
+      ? I18N.t(isClosed ? 'issueClosed' : 'issueOpen', config.language)
+      : (isClosed ? 'Closed' : 'Open');
+
+    const dotEl = badge.querySelector('.cl-gitlab-issue-dot');
+    const titleEl = badge.querySelector('.cl-gitlab-issue-title');
+    if (dotEl) {
+      dotEl.className = `cl-gitlab-issue-dot ${isClosed ? 'is-closed' : 'is-open'}`;
+    }
+    if (titleEl) {
+      titleEl.textContent = res.title;
+    }
+
+    badge.href = res.webUrl || `${host}/${issueDetails.projectPath}/-/issues/${issueDetails.iid}`;
+    badge.title = `#${res.iid} · ${stateLabel} — ${res.title}`;
+    badge.dataset.gitlabIssueKey = issueKey;
+    badge.dataset.gitlabLang = config.language || 'en';
   }
 
   /**
@@ -917,10 +1083,17 @@
    * Process all tracker entries and day headers currently in the DOM
    */
   function processAllEntries() {
-    // 1. Remove buttons if previously injected into any parent-tracker-entry
+    // 1. Remove action buttons if previously injected into any parent-tracker-entry,
+    //    and update issue status/title badge next to description
     document.querySelectorAll('parent-tracker-entry').forEach((parentEl) => {
       const existing = parentEl.querySelector('.cl-gitlab-glass-pill, .cl-gitlab-spend-btn');
       if (existing) existing.remove();
+      const parentRow = parentEl.classList.contains('cl-tracker-entry')
+        ? parentEl
+        : parentEl.querySelector('.cl-tracker-entry') || parentEl;
+      if (parentRow) {
+        updateIssueBadgeForEntry(parentRow);
+      }
     });
 
     // 2. Process ONLY individual single/child entries (time-tracker-entry)
@@ -932,6 +1105,7 @@
         : el.querySelector('.cl-tracker-entry') || el;
       if (entryRow && !isParentTrackerEntry(entryRow)) {
         injectButtonsIntoEntry(entryRow);
+        updateIssueBadgeForEntry(entryRow);
       }
     });
 

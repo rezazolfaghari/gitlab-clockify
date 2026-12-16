@@ -105,7 +105,9 @@
       toastTasksFailed: '{count} entries failed',
       toastNoTasks: 'No entries to sync.',
       toastTotalDuration: 'Total time: {dur}',
-      toastProgress: 'Syncing... ({curr}/{total})'
+      toastProgress: 'Syncing... ({curr}/{total})',
+      issueOpen: 'Open',
+      issueClosed: 'Closed'
     },
 
     // ------------------------------------------------------------------------
@@ -175,7 +177,9 @@
       toastTasksFailed: '{count} تسک با خطا مواجه شد',
       toastNoTasks: 'هیچ تسکی ثبت نشد.',
       toastTotalDuration: 'مجموع زمان: {dur}',
-      toastProgress: 'در حال ثبت... ({curr}/{total})'
+      toastProgress: 'در حال ثبت... ({curr}/{total})',
+      issueOpen: 'باز',
+      issueClosed: 'بسته'
     },
 
     // ------------------------------------------------------------------------
@@ -239,7 +243,9 @@
       toastTasksFailed: '{count} Einträge fehlgeschlagen',
       toastNoTasks: 'Keine Einträge erfasst.',
       toastTotalDuration: 'Gesamtdauer: {dur}',
-      toastProgress: 'Wird synchronisiert... ({curr}/{total})'
+      toastProgress: 'Wird synchronisiert... ({curr}/{total})',
+      issueOpen: 'Offen',
+      issueClosed: 'Geschlossen'
     },
 
     // ------------------------------------------------------------------------
@@ -303,7 +309,9 @@
       toastTasksFailed: '{count} tâches échouées',
       toastNoTasks: 'Aucune tâche enregistrée.',
       toastTotalDuration: 'Durée totale : {dur}',
-      toastProgress: 'Synchronisation... ({curr}/{total})'
+      toastProgress: 'Synchronisation... ({curr}/{total})',
+      issueOpen: 'Ouvert',
+      issueClosed: 'Fermé'
     },
 
     // ------------------------------------------------------------------------
@@ -367,7 +375,9 @@
       toastTasksFailed: '{count} 条同步失败',
       toastNoTasks: '未记录任何工时。',
       toastTotalDuration: '总时长：{dur}',
-      toastProgress: '正在同步... ({curr}/{total})'
+      toastProgress: '正在同步... ({curr}/{total})',
+      issueOpen: '进行中',
+      issueClosed: '已关闭'
     },
 
     // ------------------------------------------------------------------------
@@ -431,7 +441,9 @@
       toastTasksFailed: 'فشل تسجيل {count} مهمة',
       toastNoTasks: 'لم يتم تسجيل أي مهمة.',
       toastTotalDuration: 'إجمالي الوقت: {dur}',
-      toastProgress: 'جارٍ التسجيل... ({curr}/{total})'
+      toastProgress: 'جارٍ التسجيل... ({curr}/{total})',
+      issueOpen: 'مفتوح',
+      issueClosed: 'مغلق'
     },
 
     // ------------------------------------------------------------------------
@@ -495,7 +507,9 @@
       toastTasksFailed: 'Ошибок синхронизации: {count}',
       toastNoTasks: 'Записи не найдены.',
       toastTotalDuration: 'Общее время: {dur}',
-      toastProgress: 'Синхронизация... ({curr}/{total})'
+      toastProgress: 'Синхронизация... ({curr}/{total})',
+      issueOpen: 'Открыт',
+      issueClosed: 'Закрыт'
     },
 
     // ------------------------------------------------------------------------
@@ -559,7 +573,9 @@
       toastTasksFailed: '{count} टास्क विफल रहे',
       toastNoTasks: 'कोई प्रविष्टि दर्ज नहीं हुई।',
       toastTotalDuration: 'कुल अवधि: {dur}',
-      toastProgress: 'सिंक हो रहा है... ({curr}/{total})'
+      toastProgress: 'सिंक हो रहा है... ({curr}/{total})',
+      issueOpen: 'खुला',
+      issueClosed: 'बंद'
     },
 
     // ------------------------------------------------------------------------
@@ -623,7 +639,9 @@
       toastTasksFailed: '{count} tareas fallidas',
       toastNoTasks: 'No se registraron tareas.',
       toastTotalDuration: 'Duración total: {dur}',
-      toastProgress: 'Sincronizando... ({curr}/{total})'
+      toastProgress: 'Sincronizando... ({curr}/{total})',
+      issueOpen: 'Abierto',
+      issueClosed: 'Cerrado'
     },
 
     // ------------------------------------------------------------------------
@@ -687,7 +705,9 @@
       toastTasksFailed: '{count} görev başarısız oldu',
       toastNoTasks: 'Hiçbir kayıt işlenmedi.',
       toastTotalDuration: 'Toplam süre: {dur}',
-      toastProgress: 'Senkronize ediliyor... ({curr}/{total})'
+      toastProgress: 'Senkronize ediliyor... ({curr}/{total})',
+      issueOpen: 'Açık',
+      issueClosed: 'Kapalı'
     }
   };
 

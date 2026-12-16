@@ -30,6 +30,7 @@ This extension streamlines that workflow right from the Clockify tracker table.
 ## Features
 
 - **1-Click Direct Sync**: Syncs your time entry directly to the GitLab issue or work item referenced in the Clockify description using GitLab's API.
+- **Live Issue Title & Status Badge**: Automatically fetches and displays the linked GitLab issue/work item title right next to the description column with a status indicator dot (green for open, red for closed) and a direct link to the issue.
 - **Bulk Day Sync ("Sync Day")**: A single button on each day header syncs all valid entries for that day in sequence, reporting counts for synced, duplicate, skipped, and failed items.
 - **Duplicate Prevention**: Before sending any `/spend` command, the extension inspects existing GitLab GraphQL timelogs and issue system notes. If an entry for that date and duration already exists, it flags it with a warning icon to prevent double logging.
 - **Copy `/spend` to Clipboard**: Click the GitLab icon on any entry row to copy the formatted command (e.g. `/spend 1h 30m 15s 2026-11-04`) to your clipboard.

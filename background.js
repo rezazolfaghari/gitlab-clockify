@@ -292,6 +292,145 @@ async function handleSyncSpend(data) {
   }
 }
 
+// Cache & in-flight deduplication for issue details
+const ISSUE_CACHE_TTL_MS = 2 * 60 * 1000;
+const issueDetailsCache = new Map();
+const pendingIssueFetches = new Map();
+
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'sync' && (changes.gitlabToken || changes.gitlabHost)) {
+    issueDetailsCache.clear();
+  }
+});
+
+/**
+ * Normalize GitLab issue/work-item state to 'opened' or 'closed'
+ */
+function normalizeIssueState(rawState) {
+  const s = String(rawState || '').toLowerCase();
+  return s.includes('close') ? 'closed' : 'opened';
+}
+
+/**
+ * Fetch GitLab issue or work item title and open/closed state
+ */
+async function handleGetIssueDetails(data) {
+  const config = await getEffectiveConfig();
+  const host = (data?.host || config.gitlabHost || '').replace(/\/+$/, '');
+  const token = (config.gitlabToken || '').trim();
+  const projectPath = data?.projectPath;
+  const iid = data?.iid ? String(data.iid) : '';
+
+  if (!token) {
+    return { success: false, error: 'NO_TOKEN' };
+  }
+
+  if (!host || !projectPath || !iid) {
+    return { success: false, error: 'INVALID_ISSUE' };
+  }
+
+  const cacheKey = `${host}|${projectPath}|${iid}`;
+  const cached = issueDetailsCache.get(cacheKey);
+  if (cached && Date.now() - cached.timestamp < ISSUE_CACHE_TTL_MS) {
+    return cached.data;
+  }
+
+  if (pendingIssueFetches.has(cacheKey)) {
+    return pendingIssueFetches.get(cacheKey);
+  }
+
+  const fetchPromise = (async () => {
+    const encodedProject = encodeURIComponent(projectPath);
+
+    // 1. Try REST Issues API
+    try {
+      const restRes = await fetch(
+        `${host}/api/v4/projects/${encodedProject}/issues/${iid}`,
+        {
+          headers: {
+            'PRIVATE-TOKEN': token
+          }
+        }
+      );
+
+      if (restRes.ok) {
+        const issue = await restRes.json();
+        const result = {
+          success: true,
+          title: issue.title || `#${iid}`,
+          state: normalizeIssueState(issue.state),
+          iid: String(issue.iid || iid),
+          webUrl: issue.web_url || `${host}/${projectPath}/-/issues/${iid}`
+        };
+        issueDetailsCache.set(cacheKey, { timestamp: Date.now(), data: result });
+        return result;
+      }
+
+      if (restRes.status === 401 || restRes.status === 403) {
+        return { success: false, error: 'AUTH_ERROR', status: restRes.status };
+      }
+    } catch (restErr) {
+      console.warn('[GitLab Syncer] REST issue fetch warning:', restErr);
+    }
+
+    // 2. Fallback to GraphQL Work Items / Issue query
+    try {
+      const graphqlQuery = `
+        query GetWorkItemDetails($fullPath: ID!, $iid: String!) {
+          project(fullPath: $fullPath) {
+            workItems(iids: [$iid]) {
+              nodes {
+                title
+                state
+                webUrl
+              }
+            }
+          }
+        }
+      `;
+
+      const gqlRes = await fetch(`${host}/api/graphql`, {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${token}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          query: graphqlQuery,
+          variables: { fullPath: projectPath, iid }
+        })
+      });
+
+      if (gqlRes.ok) {
+        const gqlData = await gqlRes.json();
+        const node = gqlData?.data?.project?.workItems?.nodes?.[0];
+        if (node && node.title) {
+          const result = {
+            success: true,
+            title: node.title,
+            state: normalizeIssueState(node.state),
+            iid,
+            webUrl: node.webUrl || `${host}/${projectPath}/-/work_items/${iid}`
+          };
+          issueDetailsCache.set(cacheKey, { timestamp: Date.now(), data: result });
+          return result;
+        }
+      }
+    } catch (gqlErr) {
+      console.warn('[GitLab Syncer] GraphQL work item fetch warning:', gqlErr);
+    }
+
+    return { success: false, error: 'NOT_FOUND' };
+  })();
+
+  pendingIssueFetches.set(cacheKey, fetchPromise);
+  try {
+    return await fetchPromise;
+  } finally {
+    pendingIssueFetches.delete(cacheKey);
+  }
+}
+
 // Runtime message listener for content script and popup
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   if (request.action === 'syncSpend') {
@@ -301,6 +440,15 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         sendResponse({ success: false, error: 'UNKNOWN', message: err.message })
       );
     return true; // Keep message channel open for async response
+  }
+
+  if (request.action === 'getIssueDetails') {
+    handleGetIssueDetails(request.data)
+      .then(sendResponse)
+      .catch((err) =>
+        sendResponse({ success: false, error: 'UNKNOWN', message: err.message })
+      );
+    return true;
   }
 
   if (request.action === 'testConnection') {
